@@ -1,12 +1,17 @@
 import type { Actor, State } from '../core/model.js';
 import { manager, station } from '../core/access.js';
 import { found, check } from '../core/validate.js';
+import { entriesOf } from '../market/stock.js';
 
 export function washDesk(state: State, user: Actor, stationId: string) {
   const at=station(state,user,stationId,'wash');
   const awaiting=Object.values(state.cups).filter(cup=>cup.stationId===at.id &&
     cup.status==='dirty' && !cup.transferId);
-  const incoming=Object.values(state.transfers).filter(row=>row.target===at.id && row.status==='pending');
+  const incoming=Object.values(state.transfers)
+    .filter(row=>row.target===at.id && row.status==='pending')
+    .map(row=>({transferId:row.id,source:row.source,
+      count:entriesOf(row).filter(x=>x.status==='pending').length}))
+    .filter(row=>row.count>0);
   const washing=Object.values(state.washes).filter(row=>row.stationId===at.id && row.status==='washing');
   const byKind=new Map<string,{kind:string;cupIds:string[];count:number}>();
   for(const cup of awaiting) {
@@ -18,7 +23,7 @@ export function washDesk(state: State, user: Actor, stationId: string) {
   return {
     stationId,at:state.clock,
     awaiting:[...byKind.values()].sort((a,b)=>a.kind.localeCompare(b.kind)),
-    incoming:incoming.map(row=>({transferId:row.id,source:row.source,count:row.items.length})),
+    incoming,
     washing:washing.map(row=>({batchId:row.id,count:row.items.length,earliestFinish:row.startedAt+5,
       mayFinish:state.clock>=row.startedAt+5})),
     incidents:Object.values(state.incidents).filter(row=>row.stationId===at.id && row.state==='open')

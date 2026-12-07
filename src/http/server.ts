@@ -10,7 +10,7 @@ import { manager } from '../core/access.js';
 import { BusinessError, check, id, number, object, only } from '../core/validate.js';
 import type { Service } from '../service.js';
 import type { Accounts } from './accounts.js';
-import { stationInventory,transferList,marketOverview,loanStatus } from '../market/queries.js';
+import { stationInventory,transferList,marketOverview,loanStatus,transferDetail } from '../market/queries.js';
 import { overdueDesk,washDesk } from '../fulfillment/queue.js';
 import { closingPreview,marketCash } from '../finance/closing.js';
 import { reconcile } from '../finance/reconcile.js';
@@ -131,6 +131,9 @@ function query(service:Service,user:Actor,url:URL):unknown {
       check(pending===null||pending==='true'||pending==='false','invalid_query','pending 应为布尔值',400);
       return transferList(state,user,objectId,pending==='true');
     }
+    case 'transfers/detail':
+      queryArgs(args,[]);
+      return transferDetail(state,user,objectId);
     case 'stations/wash':
       queryArgs(args,[]);
       return washDesk(state,user,objectId);

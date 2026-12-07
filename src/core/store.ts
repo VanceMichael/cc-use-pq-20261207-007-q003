@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { empty } from './model.js';
 import type { Command, Receipt, Result, State } from './model.js';
 import { check,stable } from './validate.js';
+import { migrateTransfers } from '../market/stock.js';
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -29,7 +30,9 @@ export class Store {
   snapshot(): State {
     const row = this.db.prepare('SELECT body FROM state WHERE id=1').get();
     check(typeof row?.body === 'string','missing_state','找不到当前业务状态',500);
-    return { ...empty(), ...JSON.parse(row.body) } as State;
+    const state = { ...empty(), ...JSON.parse(row.body) } as State;
+    migrateTransfers(state);
+    return state;
   }
 
   transact(command: Command, action: (state: State) => Result): Receipt {

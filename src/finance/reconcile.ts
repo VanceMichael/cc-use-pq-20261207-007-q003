@@ -2,6 +2,7 @@ import type { Actor, Cup, Loan, State } from '../core/model.js';
 import { manager } from '../core/access.js';
 import { found } from '../core/validate.js';
 import { depositPosition, aggregate } from './ledger.js';
+import { entriesOf } from '../market/stock.js';
 
 interface Finding {
   object: string;
@@ -56,8 +57,10 @@ function checkCup(state: State, cup: Cup, report: Report) {
   }
   if(cup.transferId) {
     const transfer=state.transfers[cup.transferId];
+    const entry=transfer?entriesOf(transfer).find(x=>x.cupId===cup.id):undefined;
     if(!transfer || transfer.status!=='pending' || transfer.source!==cup.stationId ||
-      !transfer.items.includes(cup.id) || !['clean','dirty'].includes(cup.status)) {
+      !transfer.items.includes(cup.id) || !['clean','dirty'].includes(cup.status) ||
+      !entry || entry.status!=='pending' || entry.custodian!==transfer.source) {
       report(cup.id,'transfer_relation','调拨状态及杯具不对应');
     }
   }
@@ -127,9 +130,66 @@ export function reconcile(state: State, actor: Actor, marketId: string) {
     if(loan.marketId===marketId) checkLoan(state,loan,report);
   }
   for(const transfer of Object.values(state.transfers)) {
-    if(transfer.marketId===marketId && transfer.status==='pending') {
-      for(const item of transfer.items) {
-        if(state.cups[item]?.transferId!==transfer.id) report(transfer.id,'transfer_missing','调拨缺少杯具 '+item);
+    if(transfer.marketId!==marketId) continue;
+    const entries=entriesOf(transfer);
+    if(entries.length!==transfer.items.length ||
+      new Set(entries.map(x=>x.cupId)).size!==transfer.items.length ||
+      entries.some(x=>!transfer.items.includes(x.cupId))) {
+      report(transfer.id,'transfer_ledger','调拨逐杯台账与发出清单不一致');
+      continue;
+    }
+    const pending=entries.filter(x=>x.status==='pending');
+    if(transfer.status==='pending' && !pending.length) {
+      report(transfer.id,'transfer_status','调拨没有待交接杯却未结案');
+    }
+    if(transfer.status!=='pending' && pending.length) {
+      report(transfer.id,'transfer_status','调拨已结案但仍有待交接杯');
+    }
+    for(const entry of entries) {
+      const cup=state.cups[entry.cupId];
+      if(!cup) {
+        report(transfer.id,'transfer_missing','调拨缺少杯具 '+entry.cupId);
+        continue;
+      }
+      switch(entry.status) {
+        case 'pending':
+          if(cup.transferId!==transfer.id || cup.stationId!==transfer.source ||
+            entry.custodian!==transfer.source) {
+            report(cup.id,'transfer_pending','待交接杯保管关系不对应');
+          }
+          break;
+        case 'accepted':
+        case 'damaged':
+          // 杯之后可能继续调拨或发放，这里只校验交接时点的台账，不拿当前位置比对历史。
+          if(cup.transferId===transfer.id || entry.custodian!==transfer.target) {
+            report(cup.id,'transfer_received','已交接杯台账不对应');
+          }
+          if(entry.status==='damaged' &&
+            !Object.values(state.incidents).some(x=>x.id===entry.incidentId && x.cupId===cup.id)) {
+            report(cup.id,'transfer_damage','破损交接缺少隔离事项');
+          }
+          break;
+        case 'rejected':
+        case 'cancelled':
+          if(cup.transferId===transfer.id || entry.custodian!==transfer.source) {
+            report(cup.id,'transfer_returned','拒收或撤销杯台账不对应');
+          }
+          break;
+        case 'forwarded': {
+          const next=entry.nextTransferId?state.transfers[entry.nextTransferId]:undefined;
+          // 杯之后可能已在后继单完成交接，这里只校验后继单存在、来源关系与名册包含该杯。
+          if(!next || next.originTransferId!==transfer.id || !next.items.includes(cup.id) ||
+            !entriesOf(next).some(x=>x.cupId===cup.id)) {
+            report(cup.id,'transfer_forward','转送杯与继续调拨不对应');
+          }
+          break;
+        }
+        case 'lost':
+          // 遗失只关闭在途责任；杯之后可能被找回，故不要求当前仍为 lost。
+          if(cup.transferId===transfer.id || entry.custodian!==transfer.source) {
+            report(cup.id,'transfer_loss','遗失结案台账不对应');
+          }
+          break;
       }
     }
   }

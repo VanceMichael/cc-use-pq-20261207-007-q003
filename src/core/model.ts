@@ -32,7 +32,7 @@ export interface Plan {
   washLimit: number;
   currency: 'CNY';
 }
-export type CupStatus = 'clean' | 'issued' | 'dirty' | 'washing' | 'quarantine' | 'retired';
+export type CupStatus = 'clean' | 'issued' | 'dirty' | 'washing' | 'quarantine' | 'retired' | 'lost';
 export interface Cup {
   id: string;
   marketId: string;
@@ -44,6 +44,7 @@ export interface Cup {
   loanId?: string;
   transferId?: string;
   batchId?: string;
+  recoveries?: Array<{ stationId: string; at: number; reason: string }>;
 }
 export interface Loan {
   id: string;
@@ -71,16 +72,29 @@ export interface Payment {
   kind: 'deposit' | 'refund' | 'forfeit';
   reference: string;
 }
+export type TransferItemStatus =
+  'pending' | 'accepted' | 'rejected' | 'damaged' | 'forwarded' | 'lost' | 'cancelled';
+export interface TransferEntry {
+  cupId: string;
+  status: TransferItemStatus;
+  custodian: string;
+  at?: number;
+  reason?: string;
+  nextTransferId?: string;
+  incidentId?: string;
+}
 export interface Transfer {
   id: string;
   marketId: string;
   source: string;
   target: string;
   items: string[];
+  entries: TransferEntry[];
   status: 'pending' | 'received' | 'cancelled';
   createdAt: number;
   completedAt?: number;
   revision: number;
+  originTransferId?: string;
 }
 export interface WashBatch {
   id: string;

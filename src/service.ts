@@ -7,7 +7,8 @@ import { actor } from './core/access.js';
 import { check, id, number, object, only } from './core/validate.js';
 import type { Store } from './core/store.js';
 import { addPlan,addStation,createMarket,openMarket,closeMarket } from './market/catalogue.js';
-import { registerCups,startTransfer,receiveTransfer,cancelTransfer,relocateInventory } from './market/stock.js';
+import { registerCups,startTransfer,receiveTransfer,cancelTransfer,relocateInventory,
+  forwardTransfer,reportTransferLoss } from './market/stock.js';
 import { issueCup,returnCup,forfeitLoan } from './sales/loans.js';
 import { startWash,finishWash,isolateCup,resolveIncident } from './fulfillment/washing.js';
 import { signClosing } from './finance/closing.js';
@@ -34,6 +35,8 @@ const actions=new Map<string,(state:State,cmd:Command)=>Result>([
   ['start-transfer',startTransfer],
   ['receive-transfer',receiveTransfer],
   ['cancel-transfer',cancelTransfer],
+  ['forward-transfer',forwardTransfer],
+  ['report-transfer-loss',reportTransferLoss],
   ['relocate-inventory',relocateInventory],
   ['issue-cup',issueCup],
   ['return-cup',returnCup],

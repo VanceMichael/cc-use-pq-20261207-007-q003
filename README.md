@@ -23,9 +23,11 @@
 | `open-market`、`close-market` | `marketId` |
 | `register-cups` | `stationId, kind, cupIds` |
 | `start-transfer` | `transferId, source, target, cupIds` |
-| `receive-transfer` | `transferId, revision, cupIds`，实收清单必须吻合 |
-| `cancel-transfer` | `transferId, revision, reason` |
-| `relocate-inventory` | `cupId, stationId, revision, reason, verifiedCycles` |
+| `receive-transfer` | `transferId, revision`，分段确认时附 `accepted`（合格签收）、`rejected`、`damaged`（后两者每项含 `cupId, reason`）；沿用旧参数 `cupIds` 且与发出清单完全吻合时按整单签收处理 |
+| `forward-transfer` | `transferId, revision, nextTransferId, target, cupIds`，由实际保管方把仍未交接的杯继续转送，仅可处理未交接的杯 |
+| `report-transfer-loss` | `transferId, revision, stationId, cupIds, reason`，由发出站或接收站确认在途遗失并关闭该杯的在途责任 |
+| `cancel-transfer` | `transferId, revision, reason`，已有分段确认的调拨不能整单撤销 |
+| `relocate-inventory` | `cupId, stationId, revision, reason, verifiedCycles`；找回已报遗失的杯时附 `condition`（`clean`/`dirty`），按当时实物保管恢复 |
 | `issue-cup` | `loanId, stationId, cupId, customerRef, paymentId, paymentRef` |
 | `return-cup` | `loanId, revision, cupId, stationId, customerRef, refundId, refundRef` |
 | `forfeit-loan` | `loanId, revision, paymentId, reference, reason` |
@@ -48,6 +50,8 @@
 
 归还时核对顾客凭证和杯号，退款归现场办理站。逾期由主管凭依据结清，押金没收计入责任完结但不重复记现金。杯具归还后需完成调拨、洗消和实物验收才回到可售库存。通过洗消却达到循环上限的杯具也进入隔离。
 
+调拨支持收货人分段确认。每件杯具在台账中分别记录为待核实、签收、拒收、破损、继续转送、确认遗失或撤销，并明确保管方：已签收的合格杯归接收站，破损件随实物到站后立即进入隔离，拒收或撤销的杯回到发出站保管，其余未核到的杯在结案前仍由发出站保管。整单签收与整单撤销只适用于尚未分段确认的调拨。实际保管方可将未交接的杯继续转送到另一个站，后继调拨记录来源调拨；已经交接的杯不能再改。经发出站或接收站确认遗失后，该杯的在途责任关闭并转为待定位的遗失状态；后来在同车后箱等位置找回时，由主管按当时实物状态核入实际保管站，不倒写原调拨已经签收的清单，也不重复入库。重新收完的合格杯才进入相应的可用或待洗列表。
+
 押金按实际收退站结账，商品款按经营方结算。签发前确认流水清单和区间。计算佣金时按结算区间内商品款净额取整，退款可以形成负数。查询时间窗口使用左闭右开。
 
 ## 查询
@@ -55,7 +59,9 @@
 `GET /health` 检查服务连通性，业务接口需要有效身份。
 
 - `/v1/stations/{id}/inventory`、`/products`、`/pickup` 查看本站实物、商品批次与取货。
-- 同一站点下的 `/transfers?pending=true`、`/wash` 和 `/recalls` 查询调拨、洗消和召回。
+- 同一站点下的 `/transfers?pending=true`、`/wash` 和 `/recalls` 查询调拨、洗消和召回。调拨列表按杯给出签收、拒收、破损、转送、遗失与待核实数量。
+- 主管的 `/v1/transfers/{id}/detail` 沿原调拨查看每件杯具的确认结论、保管方、当前实物位置，以及来源调拨与后继转送。
+- 主管工作台 `/handover` 的 `physical.unlocated` 列出仍未定位的杯具，包括待核实的在途杯与已确认遗失但未找回的杯。
 - 同一站点下的 `/closing?from=0&until=120`、`/preview-bill?from=0&until=120` 和 `/bills` 查询收退对账与经营方账单。
 - `/v1/orders/{id}/receipt?customer=编号` 和 `/v1/loans/{id}/status?customer=编号` 查看成交及押金。
 - `/v1/markets/{id}/overview`、`/handover`、`/overdue`、`/cash`、`/check-sales`、`/reconcile` 查看主管工作台。

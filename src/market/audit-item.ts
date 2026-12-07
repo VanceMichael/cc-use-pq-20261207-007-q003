@@ -1,11 +1,12 @@
 import type { Actor,State } from '../core/model.js';
 import { manager } from '../core/access.js';
 import { found,check } from '../core/validate.js';
+import { entriesOf } from './stock.js';
 
 interface Event {
   at: number;
   kind: 'loan'|'return'|'forfeit'|'dispatch'|'receive'|'recall'|'wash-start'|
-    'wash-finish'|'isolation'|'resolution';
+    'wash-finish'|'isolation'|'resolution'|'reject'|'forward'|'loss'|'recover';
   reference: string;
   station: string;
   detail?: string;
@@ -26,10 +27,39 @@ export function cupTimeline(state:State,who:Actor,cupId:string,from:number,until
   }
   for(const transfer of Object.values(state.transfers).filter(row=>row.items.includes(cupId))) {
     entries.push({at:transfer.createdAt,kind:'dispatch',reference:transfer.id,station:transfer.source});
-    if(transfer.completedAt!==undefined) {
-      entries.push({at:transfer.completedAt,kind:transfer.status==='received'?'receive':'recall',
-        reference:transfer.id,station:transfer.status==='received'?transfer.target:transfer.source});
+    const entry=entriesOf(transfer).find(row=>row.cupId===cupId);
+    if(entry && entry.at!==undefined) {
+      const eventAt=entry.at;
+      switch(entry.status) {
+        case 'accepted':
+          entries.push({at:eventAt,kind:'receive',reference:transfer.id,station:transfer.target});
+          break;
+        case 'rejected':
+          entries.push({at:eventAt,kind:'reject',reference:transfer.id,station:transfer.target,
+            detail:entry.reason});
+          break;
+        case 'damaged':
+          entries.push({at:eventAt,kind:'isolation',reference:entry.incidentId??transfer.id,
+            station:transfer.target,detail:entry.reason});
+          break;
+        case 'forwarded':
+          entries.push({at:eventAt,kind:'forward',reference:entry.nextTransferId??transfer.id,
+            station:transfer.target,detail:transfer.id});
+          break;
+        case 'lost':
+          entries.push({at:eventAt,kind:'loss',reference:transfer.id,station:entry.custodian,
+            detail:entry.reason});
+          break;
+        case 'cancelled':
+          entries.push({at:eventAt,kind:'recall',reference:transfer.id,station:transfer.source,
+            detail:entry.reason});
+          break;
+      }
     }
+  }
+  for(const recovery of cup.recoveries??[]) {
+    entries.push({at:recovery.at,kind:'recover',reference:cupId,station:recovery.stationId,
+      detail:recovery.reason});
   }
   for(const wash of Object.values(state.washes).filter(row=>row.items.includes(cupId))) {
     entries.push({at:wash.startedAt,kind:'wash-start',reference:wash.id,station:wash.stationId});

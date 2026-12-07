@@ -1,17 +1,29 @@
-import type { Actor, Cup, State } from '../core/model.js';
+import type { Actor, Cup, State, Transfer } from '../core/model.js';
 import { manager, station } from '../core/access.js';
 import { check, found } from '../core/validate.js';
 import { depositPosition } from '../finance/ledger.js';
 import { planFor } from './catalogue.js';
+import { entriesOf } from './stock.js';
 
 function bucket() {
-  return {clean:0,issued:0,dirty:0,washing:0,quarantine:0,retired:0,inTransit:0,available:0};
+  return {clean:0,issued:0,dirty:0,washing:0,quarantine:0,retired:0,lost:0,inTransit:0,available:0};
 }
 
 function add(count: ReturnType<typeof bucket>, cup: Cup) {
   count[cup.status]+=1;
   if (cup.transferId) count.inTransit+=1;
   if (cup.status==='clean' && !cup.transferId) count.available+=1;
+}
+
+function transferSummary(transfer: Transfer) {
+  const entries=entriesOf(transfer);
+  const byStatus=(status: string)=>entries.filter(x=>x.status===status).map(x=>x.cupId);
+  return {
+    ...transfer,
+    pendingCount:byStatus('pending').length,
+    accepted:byStatus('accepted'),rejected:byStatus('rejected'),damaged:byStatus('damaged'),
+    forwarded:byStatus('forwarded'),lost:byStatus('lost'),cancelled:byStatus('cancelled')
+  };
 }
 
 export function stationInventory(state: State, who: Actor, stationId: string) {
@@ -36,7 +48,22 @@ export function transferList(state: State, who: Actor, stationId: string, pendin
   return Object.values(state.transfers).filter(x=>
     (x.source===at.id || x.target===at.id) && (!pendingOnly || x.status==='pending'))
     .sort((a,b)=>a.createdAt-b.createdAt || a.id.localeCompare(b.id))
-    .map(x=>({...x,direction:x.source===at.id?'outbound':'inbound'}));
+    .map(x=>({...transferSummary(x),direction:x.source===at.id?'outbound':'inbound'}));
+}
+
+/** 主管沿原调拨查看每件杯具的收、拒、转送、破损、遗失或待核实。 */
+export function transferDetail(state: State, who: Actor, transferId: string) {
+  manager(who);
+  const transfer=found(state.transfers,transferId,'调拨');
+  const entries=entriesOf(transfer).map(entry=>{
+    const cup=state.cups[entry.cupId];
+    return {...entry,currentStatus:cup?.status,currentStation:cup?.stationId};
+  });
+  const origin=transfer.originTransferId?state.transfers[transfer.originTransferId]:null;
+  const onward=Object.values(state.transfers).filter(x=>x.originTransferId===transfer.id)
+    .map(x=>({transferId:x.id,target:x.target,status:x.status,items:x.items}));
+  return {transfer:transferSummary(transfer),entries,
+    origin:origin?{transferId:origin.id,source:origin.source,target:origin.target}:null,onward};
 }
 
 export function marketOverview(state: State, who: Actor, marketId: string) {
